@@ -75,7 +75,8 @@ local function transcript_editor(origin, window, args)
   local file, cwd = path(args.file), path(args.directory)
   local layout
   if args.markdown then
-    layout = editor_layout(cwd, 'exec leaf open "$1"', { file }, "Leaf")
+    local argv = args.heading and { "--heading=" .. args.heading, file } or { file }
+    layout = editor_layout(cwd, 'exec leaf open "$@"', argv, "Leaf")
   else
     local found = find_editor(origin, window)
     if found then
@@ -116,6 +117,7 @@ function M.setup()
       line = "integer?",
       column = "integer?",
       markdown = "boolean?",
+      heading = "string?",
     },
     run = function(ctx, args)
       local origin, window = common.origin(ctx)
