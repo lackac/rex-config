@@ -37,7 +37,7 @@ rex = {
   exec = function(argv, opts)
     commands[#commands + 1] = { argv = argv, opts = opts }
     local stdout = ""
-    if argv[1] == "/usr/bin/mktemp" then
+    if argv[1] == "/tools/mktemp" then
       stdout = argv[2]:gsub("XXXXXX$", "mock") .. "\n"
     elseif argv[1] == "/tools/test" and argv[2] == "-S" then
       return { ok = argv[3]:match("/42%.sock$") ~= nil }

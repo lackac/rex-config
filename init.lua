@@ -14,6 +14,6 @@ require("keys").setup()
 -- >>> leaf >>>
 -- Managed by `leaf rex install`; `leaf rex uninstall` removes it.
 -- plugin: e5746a03d5f5df7c
-dofile("/Users/lackac/.config/rex/plugins/leaf/init.lua").setup({ bin = { "/etc/profiles/per-user/lackac/bin/leaf" } })
+dofile(root .. "/plugins/leaf/init.lua").setup({ bin = { common.tool("leaf") } })
 -- open: document classic extensions:0f5b3bcd2c214dbf
 -- <<< leaf <<<

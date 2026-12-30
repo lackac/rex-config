@@ -13,10 +13,10 @@ assert(
 local base = state .. "/projects"
 
 local ok, err = pcall(function()
-  common.exec({ "/bin/mkdir", "-p", base .. "/one/same name", base .. "/two/same name" })
+  common.exec({ common.tool("mkdir"), "-p", base .. "/one/same name", base .. "/two/same name" })
   local layout = common.layout
   common.layout = function(cwd)
-    return layout(cwd, { "/bin/cat" }, true)
+    return layout(cwd, { common.tool("cat") }, true)
   end
   local same = common.canonical(base .. "/one/same name")
   local manual = common.call("session.create", {

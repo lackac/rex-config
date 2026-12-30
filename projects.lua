@@ -38,9 +38,9 @@ end
 
 local function remember(path, id)
   local target = state_path()
-  common.exec({ "/bin/mkdir", "-p", target:match("^(.*)/") })
+  common.exec({ common.tool("mkdir"), "-p", target:match("^(.*)/") })
   local temporary = common
-    .exec({ "/usr/bin/mktemp", target .. "." .. common.timestamp .. ".XXXXXX" })
+    .exec({ common.tool("mktemp"), target .. "." .. common.timestamp .. ".XXXXXX" })
     :gsub("\n$", "")
   local ok, err = pcall(function()
     -- Re-read after yielding subprocesses so other projects' writes survive.
