@@ -1,4 +1,5 @@
 local common = require("common")
+local sessions = require("sessions")
 local M = {}
 local opening = {}
 local picker_limit = 2000
@@ -55,7 +56,7 @@ local function remember(path, id)
   end
 end
 
-local function names(paths)
+local function names(paths, basenames_only)
   local defaults, records = {}, {}
   for i, path in ipairs(paths) do
     local name = path:match("([^/]+)$") or path
@@ -64,7 +65,7 @@ local function names(paths)
       records[#records + 1] = path .. "\t" .. name .. "\n"
     end
   end
-  if #records == 0 or #records ~= #paths then
+  if basenames_only or #records == 0 or #records ~= #paths then
     return defaults
   end
   local ok, output = pcall(function()
@@ -285,7 +286,7 @@ local function path_key(path)
   return "/" .. table.concat(parts, "/")
 end
 
-local function picker(ctx)
+function M.catalog(legacy)
   local items, targets, live, seen = {}, {}, {}, {}
   local function add(item, target)
     item.id = tostring(#items + 1)
@@ -304,17 +305,23 @@ local function picker(ctx)
       detail = "Session",
     }, { session_id = id })
   end
-  for path, id in pairs(registry()) do
+  for path, id in pairs(legacy and {} or registry()) do
     if live[id] then
       live[id].subtitle = display(path)
       seen[path_key(path)] = true
     end
   end
   local session_count, paths = #items, {}
-  local zoxide = #items < picker_limit
-    and rex.exec({ common.tool("zoxide"), "query", "--list" }, { timeout = 3 })
-  if zoxide and zoxide.ok then
-    for path in zoxide.stdout:gmatch("[^\n]+") do
+  local zoxide
+  if #items < picker_limit then
+    if legacy and type(rex.exec.session) == "function" then
+      zoxide = rex.exec.session({ "zoxide", "query", "--list" }, { timeout = 3 })
+    elseif not legacy then
+      zoxide = rex.exec({ common.tool("zoxide"), "query", "--list" }, { timeout = 3 })
+    end
+  end
+  if zoxide and zoxide.ok and not zoxide.truncated then
+    for path in (zoxide.stdout or zoxide.output):gmatch("[^\n]+") do
       if #items == picker_limit then
         break
       end
@@ -330,35 +337,168 @@ local function picker(ctx)
       end
     end
   end
-  for i, name in ipairs(names(paths)) do
+  for i, name in ipairs(names(paths, legacy)) do
     items[session_count + i].title = display(name)
   end
+  return { items = items, targets = targets }
+end
 
-  local choice, why, detail = rex.ui.pick({
-    title = "Choose project",
-    placeholder = "Filter by name or path",
-    items = items,
-  })
-  if choice == nil then
-    if why and why ~= "cancelled" then
-      rex.log("warn", "Project picker: " .. why .. (detail and ": " .. detail or ""))
+local function cli(argv)
+  local result, err = rex.exec(argv, { timeout = 15 })
+  assert(result, err)
+  assert(result.ok, result.stderr)
+  assert(not result.truncated, "Rex project response was truncated")
+  return assert(rex.json.decode(result.stdout))
+end
+
+-- Keep directory lookup, naming, and registry writes on the project host.
+local function project(ctx, server, path)
+  if not server and not ctx.server then
+    if path then
+      return M.open({}, path)
     end
-    return
+    return M.catalog()
   end
-  local target = assert(targets[choice], "Invalid project selection")
-  if target.session_id then
-    rex.client.queue("session.select", { session_id = target.session_id })
-    return target
+
+  local args = {
+    action = path and "project_open" or "project_catalog",
+    args = path and { path = path } or nil,
+  }
+  if not server then
+    -- rex.call still follows ctx.server. Ask the Mac's server directly,
+    -- without needing an existing local session.
+    local reply = cli({
+      common.tool("rex"),
+      "--autostart=false",
+      "api",
+      "call",
+      "client.action",
+      assert(rex.json.encode(args)),
+    })
+    return assert(reply.result, "Missing result from " .. args.action)
   end
-  return M.open(ctx, target.path)
+
+  local call = rex.server(server).call
+  local reply, err = call("client.action", args)
+  if reply then
+    return assert(reply.result, "Missing result from " .. args.action)
+  end
+  -- Older hosts need an existing session for rex.exec.session. Only fall
+  -- back for a missing action; a timed-out create may have succeeded.
+  assert(err and err:find('defines no action "' .. args.action .. '"', 1, true), err)
+  local list = assert(call("session.list", {})).sessions or {}
+  assert(list[1], "Load the project actions on " .. server .. " to use it without a session")
+  local status = assert(call("server.status", {}))
+  return cli({
+    common.tool("rex"),
+    "--autostart=false",
+    "-S",
+    server,
+    "do",
+    "-s",
+    list[1].session_id,
+    common.directory .. "/picker-host.lua",
+    "--json",
+    "--args",
+    assert(rex.json.encode({ host_id = assert(status.host_id), path = path })),
+  })
+end
+
+local function picker_hosts(ctx)
+  local servers = rex.servers and rex.servers() or {}
+  local aliases, current = {}
+  local function alias(key, host)
+    key = key:lower()
+    if aliases[key] == nil then
+      aliases[key] = host
+    elseif aliases[key] ~= host then
+      aliases[key] = false
+    end
+  end
+  local function add(name, server)
+    local host = { name = name, server = server }
+    alias(name, host)
+    alias(name:sub(1, 1), host)
+    if server then
+      alias(server, host)
+    end
+    if server == ctx.server then
+      current = host
+    end
+  end
+  local hostname = rex.servers and rex.exec({ common.tool("hostname"), "-s" }, { timeout = 1 })
+  add(hostname and hostname.ok and hostname.stdout:match("%S+") or "local")
+  for _, server in ipairs(servers) do
+    local short = server:gsub("^ssh://", ""):gsub("^.-@", ""):match("^[^.:/]+")
+    add(short or server, server)
+  end
+  assert(current, "The current server is no longer connected")
+  return current, aliases, #servers > 0
+end
+
+local function picker(ctx)
+  local host, aliases, multiple_hosts = picker_hosts(ctx)
+  local choices, value, message
+  while true do
+    choices = choices or project(ctx, host.server)
+    local choice, why, detail = rex.ui.pick({
+      title = host.name,
+      placeholder = message or "Filter by name or path",
+      items = choices.items,
+      value = value,
+      allow_other = multiple_hosts,
+    })
+    if choice == nil then
+      if why and why ~= "cancelled" then
+        rex.log("warn", "Project picker: " .. why .. (detail and ": " .. detail or ""))
+      end
+      return
+    end
+    if type(choice) ~= "table" then
+      local target = assert(choices.targets[choice], "Invalid project selection")
+      if target.path then
+        target = project(ctx, host.server, target.path)
+      end
+      sessions.select(host.server, target.session_id)
+      return target
+    end
+    -- Rex returns typed text on submission. Reopen with just the query so
+    -- Rex still does all the filtering and ranking.
+    local prefix, query = choice.text:match("^([^:]+):(.*)$")
+    local next_host = prefix and aliases[prefix:lower()]
+    value, message = nil, nil
+    if next_host then
+      if next_host ~= host then
+        host, choices = next_host, nil
+      end
+      value = query
+    elseif prefix then
+      message = next_host == false and "Ambiguous server name" or "Unknown server"
+    else
+      value = choice.text
+    end
+  end
 end
 
 function M.setup()
+  rex.action({
+    name = "project_catalog",
+    title = "List projects and sessions",
+    run = function(ctx)
+      return project(ctx, ctx.server)
+    end,
+  })
   rex.action({
     name = "project_open",
     title = "Open project",
     args = { path = "string" },
     run = function(ctx, args)
+      if ctx.server then
+        assert(type(args.path) == "string" and args.path ~= "", "Project path is required")
+        local target = project(ctx, ctx.server, args.path)
+        sessions.select(ctx.server, target.session_id)
+        return target
+      end
       return M.open(ctx, args.path)
     end,
   })

@@ -26,9 +26,10 @@ After editing Lua, run `rex config check ./init.lua` from the checkout, then
 reload with **Cmd+F5** in the app or `rex config reload` in a terminal.
 Use `rex keymap --json` to inspect the loaded Lua bindings.
 
-The in-app project picker doesn't need **Remote Control**. Enable it in
-**Rex → Settings → Rex Server** if you want CLI commands or integrations to
-select a session in the app. Home Manager's shell setup prefers the app's
+Local project selection works with **Remote Control** off. Enable it in
+**Rex → Settings → Rex Server** on the Mac to select remote sessions or
+let CLI commands and integrations control the app. Only enable it if you
+trust your connected hosts. Home Manager's shell setup prefers the app's
 matching CLI when `REX_BIN_DIR` is set and lets `rex` find the app's socket
 outside Rex even if the shell sets `XDG_RUNTIME_DIR`. Use `rex -S SERVER` to
 target another server explicitly. The managed shell setup skips automatic
@@ -36,10 +37,39 @@ tmux attachment inside Rex.
 
 ## Open a project
 
-**Cmd+K** lists live Rex sessions first, followed by directories from zoxide,
-if available. Type to filter by name or path; reopen the picker to refresh the
-list. Choose a session by name to switch to it, or choose a directory to open
-a managed project. **Cmd+Shift+K** opens Rex's native session picker instead.
+**Cmd+K** opens Rex's native project picker on the current session's server.
+The label in the search field shows the server name. Rex lists its live
+sessions first, followed by its zoxide directories. Type to fuzzy-search by
+name or path. Choose a session to switch to it or a directory to open a
+managed project on the selected server.
+
+To change servers, type a server name or its unique initial, followed by
+`:` and **Return**. Names are case-insensitive. For example:
+
+| Input, then Return | Result |
+| --- | --- |
+| `carbon:` or `C:` | Show Carbon's sessions and directories |
+| `b:rxcfg` | Search Boron for `rxcfg` |
+| `l:` | Return to Lithium |
+
+Rex sends typed text to Lua when you submit it. If a normal result also
+matches your server command, choose the **Use “…”** row. The picker reopens
+with the new server label and any text after `:` as the filter. Switching
+the list leaves your current session open. Escape cancels the picker.
+
+**Cmd+Shift+K** opens Rex's built-in switcher for **Sessions**, **Blocks**,
+and **Activity**. Rex groups sessions by server within Sessions.
+
+### Multiple servers
+
+- Load this checkout on each server and run `rex config reload` there. Each
+  server runs its own zoxide, naming helper, and project registry. With an
+  older checkout, the picker can still query zoxide through an existing
+  session and show directory basenames. Load the new config to list projects
+  on a server with no sessions or to hide directories already open there.
+  If zoxide is unavailable, you can still pick sessions.
+
+### Managed projects
 
 A managed project starts with **OpenCode** and **Shell** tabs. The OpenCode
 tab sets `START_OPENCODE=1` for an interactive Zsh. The `nix-config`
@@ -168,6 +198,8 @@ forward.
 | [`init.lua`](init.lua) | Modules Rex loads and options for the vendored text pickers |
 | [`keys.lua`](keys.lua) | Cmd and Prefix bindings, resize mode, and lazygit and manual splits |
 | [`projects.lua`](projects.lua) | Project picker, naming, saved session reuse, and OpenCode launch targets |
+| [`sessions.lua`](sessions.lua) | Select sessions on the right server |
+| [`picker-host.lua`](picker-host.lua) | Access projects on older servers through an existing session |
 | [`navigation.lua`](navigation.lua) | Smart navigation bindings and Rex-side smart-splits setup |
 | [`editor.lua`](editor.lua) | Neovim side splits and transcript file routing |
 | [`popups.lua`](popups.lua) | Floating lazygit |
@@ -184,6 +216,7 @@ running Rex app.
 ```sh
 luajit tests/navigation.lua
 luajit tests/workflows.lua
+luajit tests/servers.lua
 zsh tests/man-picker.zsh
 bash tests/fzf-url.sh
 stylua --check .
