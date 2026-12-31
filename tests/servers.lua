@@ -6,8 +6,8 @@ local connected = { carbon, boron }
 local here = { client_id = "client:mac", session_id = "session:local", origin = "key" }
 local away = { client_id = here.client_id, session_id = "session:remote", server = carbon }
 local actions, bindings, queued, selected = {}, {}, {}, {}
-local calls, prompts = {}, {}
-local legacy, open_error, selection_error
+local calls, prompts, recent = {}, {}, 0
+local legacy, open_error, selection_error, selected_window
 local directory = "/home/user/a 'quoted' directory"
 local function catalog(name)
   return {
@@ -40,6 +40,7 @@ local function call(server, method, args)
     if selection_error then
       return nil, selection_error
     end
+    selected_window = args.args.window_id
     table.insert(selected, server .. "/" .. args.args.session_id)
     return { performed_by = args.client_id }
   elseif method == "session.list" then
@@ -60,6 +61,10 @@ local exec = setmetatable({}, {
       return { ok = true, stdout = "lithium\n" }
     elseif argv[1] == "/tools/zoxide" then
       return { ok = false }
+    elseif argv[1] == "/tools/hs" then
+      assert(argv[3]:match("sessions%-mac.lua$") and argv[4] == "recent")
+      recent = recent + 1
+      return { ok = true, stdout = "ok\n" }
     elseif argv[1] == "/tools/rex" then
       assert(argv[2] == "--autostart=false")
       local args = argv[#argv]
@@ -147,7 +152,7 @@ assert(
   table.concat(calls, ",")
     == carbon .. ":project_catalog," .. boron .. ":project_catalog," .. boron .. ":project_open"
 )
-assert(selected[1] == boron .. "/session:new" and #queued == 0)
+assert(selected[1] == boron .. "/session:new" and #queued == 0 and recent == 0)
 
 prompts = {
   { "carbon", carbon, text = "lithium:" },
@@ -189,6 +194,12 @@ ok, err = pcall(pick, away)
 assert(not ok and err:find(selection_error, 1, true))
 assert(#selected == 3 and #queued == 1)
 
+for _, key in ipairs({ "ctrl+a>ctrl+e", "cmd+e" }) do
+  actions[bindings[key]](away)
+  actions[bindings[key]](here)
+end
+assert(recent == 4)
+
 -- A picker started at home can visit a remote. A directory chosen back
 -- home from a remote session must use the local connection.
 selection_error = nil
@@ -213,7 +224,21 @@ assert(pick(here).session_id == "session:same" and selected[4] == boron .. "/ses
 common.read = read
 prompts = { { "carbon", carbon, text = "L:" }, { "lithium", "lithium", id = "2" } }
 assert(pick(away).session_id == "session:home" and queued[2] == "session:home")
-assert(#prompts == 0)
+assert(#prompts == 0 and recent == 4)
+
+-- Without the Mac helper the app should still select the previous session
+-- on the current server, including its previously focused tab.
+local tool = common.tool
+common.tool = function(name)
+  return name == "hs" and name or tool(name)
+end
+rex.call = function(method, args)
+  assert(method == "focus_history.reverse" and args.not_session_id == away.session_id)
+  return { reversed = true, session_id = "session:old", window_id = "window:old" }
+end
+actions.recent_session(away)
+assert(selected[5] == carbon .. "/session:old" and selected_window == "window:old")
+common.tool = tool
 
 -- Older hosts read zoxide through their session and never use the Mac's
 -- naming rules or registry. Refuse a CLI connection to a different host.

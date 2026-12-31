@@ -1,14 +1,12 @@
 local common = require("common")
+local sessions = require("sessions")
 local M = {}
 
-local function select_recent(filters)
+local function select_recent(ctx, filters)
   -- A fresh lookup starts from current focus, so the next press can return here.
   local target = common.call("focus_history.reverse", filters)
   if target.reversed then
-    rex.client.queue("session.select", {
-      session_id = target.session_id,
-      window_id = target.window_id,
-    })
+    sessions.select(ctx.server, target.session_id, target.window_id)
   end
 end
 
@@ -31,6 +29,7 @@ local function command_split(origin, argv, side, ratio)
 end
 
 function M.setup()
+  sessions.setup()
   rex.action({
     name = "split_lazygit",
     title = "Lazygit beside pane",
@@ -54,8 +53,8 @@ function M.setup()
     name = "recent_session",
     title = "Toggle Recent Session",
     run = function(ctx)
-      if ctx.session_id then
-        select_recent({ not_session_id = ctx.session_id })
+      if ctx.session_id and not sessions.recent(ctx) then
+        select_recent(ctx, { not_session_id = ctx.session_id })
       end
     end,
   })
@@ -68,7 +67,7 @@ function M.setup()
       end
       local view = common.call("session.view", { session_id = ctx.session_id })
       if view.active_window_id then
-        select_recent({
+        select_recent(ctx, {
           session_id = ctx.session_id,
           not_window_id = view.active_window_id,
         })

@@ -68,6 +68,12 @@ and **Activity**. Rex groups sessions by server within Sessions.
   session and show directory basenames. Load the new config to list projects
   on a server with no sessions or to hide directories already open there.
   If zoxide is unavailable, you can still pick sessions.
+- The project picker works without Hammerspoon. For **Cmd+E** across servers,
+  run Hammerspoon with its `hs` CLI and IPC enabled. Give it Accessibility access
+  and allow it to control Rex under **Privacy & Security → Automation**.
+  Hammerspoon remembers Rex session IDs in memory as windows gain focus or
+  change titles. Reload the Rex config after restarting Hammerspoon to resume
+  tracking. Without it, recent-session history is limited to the current server.
 
 ### Managed projects
 
@@ -109,7 +115,7 @@ Rex actions; others run workflows defined here. This guide uses *tab* and
 | --- | --- | --- |
 | Cmd+K | `;` or `k` | Open the configured project picker |
 | Cmd+Shift+K | — | Open Rex's native session picker |
-| Cmd+E | Ctrl+E | Toggle between recent sessions on the current Rex server |
+| Cmd+E | Ctrl+E | Toggle between the two most recent sessions across servers |
 | — | Ctrl+S | Toggle between the two most recently focused tabs in this session |
 | — | `1`–`9` | Select a tab by number |
 | — | `n` / `p` | Next / previous tab |
@@ -198,7 +204,8 @@ forward.
 | [`init.lua`](init.lua) | Modules Rex loads and options for the vendored text pickers |
 | [`keys.lua`](keys.lua) | Cmd and Prefix bindings, resize mode, and lazygit and manual splits |
 | [`projects.lua`](projects.lua) | Project picker, naming, saved session reuse, and OpenCode launch targets |
-| [`sessions.lua`](sessions.lua) | Select sessions on the right server |
+| [`sessions.lua`](sessions.lua) | Select sessions on the right server and start optional Mac helpers |
+| [`sessions-mac.lua`](sessions-mac.lua) | Cross-server history |
 | [`picker-host.lua`](picker-host.lua) | Access projects on older servers through an existing session |
 | [`navigation.lua`](navigation.lua) | Smart navigation bindings and Rex-side smart-splits setup |
 | [`editor.lua`](editor.lua) | Neovim side splits and transcript file routing |
@@ -217,6 +224,7 @@ running Rex app.
 luajit tests/navigation.lua
 luajit tests/workflows.lua
 luajit tests/servers.lua
+luajit tests/sessions-mac.lua
 zsh tests/man-picker.zsh
 bash tests/fzf-url.sh
 stylua --check .
