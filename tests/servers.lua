@@ -7,7 +7,7 @@ local here = { client_id = "client:mac", session_id = "session:local", origin = 
 local away = { client_id = here.client_id, session_id = "session:remote", server = carbon }
 local actions, bindings, queued, selected = {}, {}, {}, {}
 local calls, prompts, recent = {}, {}, 0
-local legacy, open_error, selection_error, selected_window
+local catalog_error, open_error, selection_error, selected_window
 local directory = "/home/user/a 'quoted' directory"
 local function catalog(name)
   return {
@@ -22,10 +22,10 @@ end
 local function call(server, method, args)
   if method == "client.action" then
     table.insert(calls, server .. ":" .. args.action)
-    if legacy then
-      return nil, 'the configuration file defines no action "' .. args.action .. '"'
-    end
     if args.action == "project_catalog" then
+      if catalog_error then
+        return nil, catalog_error
+      end
       return { result = catalog(server) }
     end
     assert(args.action == "project_open" and args.args.path == directory)
@@ -43,10 +43,6 @@ local function call(server, method, args)
     selected_window = args.args.window_id
     table.insert(selected, server .. "/" .. args.args.session_id)
     return { performed_by = args.client_id }
-  elseif method == "session.list" then
-    return { sessions = { { label = server, session_id = "session:anchor" } } }
-  elseif method == "server.status" then
-    return { host_id = server }
   end
   error("Unexpected API: " .. method)
 end
@@ -55,8 +51,16 @@ end
 local function identity(value)
   return value
 end
-local exec = setmetatable({}, {
-  __call = function(_, argv)
+rex = {
+  args = {},
+  action = function(action)
+    actions[action.name] = action.run
+  end,
+  bind = function(key, name)
+    bindings[key] = name
+  end,
+  mode = function() end,
+  exec = function(argv)
     if argv[1] == "/tools/hostname" then
       return { ok = true, stdout = "lithium\n" }
     elseif argv[1] == "/tools/zoxide" then
@@ -68,12 +72,6 @@ local exec = setmetatable({}, {
     elseif argv[1] == "/tools/rex" then
       assert(argv[2] == "--autostart=false")
       local args = argv[#argv]
-      if argv[3] == "-S" then
-        assert(argv[#argv - 3]:match("picker%-host.lua$") and argv[#argv - 1] == "--args")
-        assert(legacy and args.host_id == carbon and argv[4] == carbon)
-        assert(argv[6] == "-s" and argv[7] == "session:anchor")
-        return { ok = true, stdout = catalog(carbon) }
-      end
       assert(argv[3] == "api" and argv[4] == "call" and argv[5] == "client.action")
       if args.action == "project_catalog" then
         return { ok = true, stdout = { result = catalog("lithium") } }
@@ -83,17 +81,6 @@ local exec = setmetatable({}, {
     end
     error("Unexpected local command: " .. argv[1])
   end,
-})
-rex = {
-  args = {},
-  action = function(action)
-    actions[action.name] = action.run
-  end,
-  bind = function(key, name)
-    bindings[key] = name
-  end,
-  mode = function() end,
-  exec = exec,
   json = { encode = identity, decode = identity },
   servers = function()
     return connected
@@ -179,20 +166,21 @@ assert(pick(away) == nil and #prompts == 0 and #calls == before + 1)
 assert(#selected == 2 and #queued == 1)
 connected[3] = nil
 
-legacy = true
-prompts = { { "carbon", carbon, id = "1" } }
-assert(pick(away).session_id == "session:same" and selected[3] == carbon .. "/session:same")
-legacy = false
-open_error = "Timed out"
-prompts = { { "carbon", carbon, id = "2" } }
+-- Surface action failures without trying another session or retrying a create.
+catalog_error = 'the configuration file defines no action "project_catalog"'
 before = #calls
 local ok, err = pcall(pick, away)
+assert(not ok and err:find(catalog_error, 1, true) and #calls == before + 1)
+catalog_error, open_error = nil, "Timed out"
+prompts = { { "carbon", carbon, id = "2" } }
+before = #calls
+ok, err = pcall(pick, away)
 assert(not ok and err:find(open_error, 1, true) and #calls == before + 2)
 open_error, selection_error = nil, "Remote Control disabled"
 prompts = { { "carbon", carbon, id = "1" } }
 ok, err = pcall(pick, away)
 assert(not ok and err:find(selection_error, 1, true))
-assert(#selected == 3 and #queued == 1)
+assert(#selected == 2 and #queued == 1)
 
 for _, key in ipairs({ "ctrl+a>ctrl+e", "cmd+e" }) do
   actions[bindings[key]](away)
@@ -220,7 +208,7 @@ prompts = {
   { "lithium", "lithium", text = "boron.example.net:" },
   { "boron", boron, id = "1" },
 }
-assert(pick(here).session_id == "session:same" and selected[4] == boron .. "/session:same")
+assert(pick(here).session_id == "session:same" and selected[3] == boron .. "/session:same")
 common.read = read
 prompts = { { "carbon", carbon, text = "L:" }, { "lithium", "lithium", id = "2" } }
 assert(pick(away).session_id == "session:home" and queued[2] == "session:home")
@@ -237,20 +225,7 @@ rex.call = function(method, args)
   return { reversed = true, session_id = "session:old", window_id = "window:old" }
 end
 actions.recent_session(away)
-assert(selected[5] == carbon .. "/session:old" and selected_window == "window:old")
+assert(selected[4] == carbon .. "/session:old" and selected_window == "window:old")
 common.tool = tool
 
--- Older hosts read zoxide through their session and never use the Mac's
--- naming rules or registry. Refuse a CLI connection to a different host.
-rex.call = rex.server(carbon).call
-rex.args = { host_id = carbon }
-exec.session = function(argv)
-  assert(table.concat(argv, " ") == "zoxide query --list")
-  return { ok = true, output = "/home/user/repo" }
-end
-local result = dofile("./picker-host.lua")
-assert(result.items[2].title == "repo" and result.targets["2"].path == "/home/user/repo")
-rex.args.host_id = boron
-ok, err = pcall(dofile, "./picker-host.lua")
-assert(not ok and err:find("host changed"))
 print("Server picker tests passed")

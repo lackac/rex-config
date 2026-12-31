@@ -56,7 +56,7 @@ local function remember(path, id)
   end
 end
 
-local function names(paths, basenames_only)
+local function names(paths)
   local defaults, records = {}, {}
   for i, path in ipairs(paths) do
     local name = path:match("([^/]+)$") or path
@@ -65,7 +65,7 @@ local function names(paths, basenames_only)
       records[#records + 1] = path .. "\t" .. name .. "\n"
     end
   end
-  if basenames_only or #records == 0 or #records ~= #paths then
+  if #records == 0 or #records ~= #paths then
     return defaults
   end
   local ok, output = pcall(function()
@@ -286,7 +286,7 @@ local function path_key(path)
   return "/" .. table.concat(parts, "/")
 end
 
-function M.catalog(legacy)
+local function catalog()
   local items, targets, live, seen = {}, {}, {}, {}
   local function add(item, target)
     item.id = tostring(#items + 1)
@@ -305,23 +305,17 @@ function M.catalog(legacy)
       detail = "Session",
     }, { session_id = id })
   end
-  for path, id in pairs(legacy and {} or registry()) do
+  for path, id in pairs(registry()) do
     if live[id] then
       live[id].subtitle = display(path)
       seen[path_key(path)] = true
     end
   end
   local session_count, paths = #items, {}
-  local zoxide
-  if #items < picker_limit then
-    if legacy and type(rex.exec.session) == "function" then
-      zoxide = rex.exec.session({ "zoxide", "query", "--list" }, { timeout = 3 })
-    elseif not legacy then
-      zoxide = rex.exec({ common.tool("zoxide"), "query", "--list" }, { timeout = 3 })
-    end
-  end
+  local zoxide = #items < picker_limit
+    and rex.exec({ common.tool("zoxide"), "query", "--list" }, { timeout = 3 })
   if zoxide and zoxide.ok and not zoxide.truncated then
-    for path in (zoxide.stdout or zoxide.output):gmatch("[^\n]+") do
+    for path in zoxide.stdout:gmatch("[^\n]+") do
       if #items == picker_limit then
         break
       end
@@ -337,18 +331,10 @@ function M.catalog(legacy)
       end
     end
   end
-  for i, name in ipairs(names(paths, legacy)) do
+  for i, name in ipairs(names(paths)) do
     items[session_count + i].title = display(name)
   end
   return { items = items, targets = targets }
-end
-
-local function cli(argv)
-  local result, err = rex.exec(argv, { timeout = 15 })
-  assert(result, err)
-  assert(result.ok, result.stderr)
-  assert(not result.truncated, "Rex project response was truncated")
-  return assert(rex.json.decode(result.stdout))
 end
 
 -- Keep directory lookup, naming, and registry writes on the project host.
@@ -357,51 +343,33 @@ local function project(ctx, server, path)
     if path then
       return M.open({}, path)
     end
-    return M.catalog()
+    return catalog()
   end
 
   local args = {
     action = path and "project_open" or "project_catalog",
     args = path and { path = path } or nil,
   }
-  if not server then
+  local reply
+  if server then
+    reply = assert(rex.server(server).call("client.action", args))
+  else
     -- rex.call still follows ctx.server. Ask the Mac's server directly,
     -- without needing an existing local session.
-    local reply = cli({
+    local result, err = rex.exec({
       common.tool("rex"),
       "--autostart=false",
       "api",
       "call",
       "client.action",
       assert(rex.json.encode(args)),
-    })
-    return assert(reply.result, "Missing result from " .. args.action)
+    }, { timeout = 15 })
+    assert(result, err)
+    assert(result.ok, result.stderr)
+    assert(not result.truncated, "Rex project response was truncated")
+    reply = assert(rex.json.decode(result.stdout))
   end
-
-  local call = rex.server(server).call
-  local reply, err = call("client.action", args)
-  if reply then
-    return assert(reply.result, "Missing result from " .. args.action)
-  end
-  -- Older hosts need an existing session for rex.exec.session. Only fall
-  -- back for a missing action; a timed-out create may have succeeded.
-  assert(err and err:find('defines no action "' .. args.action .. '"', 1, true), err)
-  local list = assert(call("session.list", {})).sessions or {}
-  assert(list[1], "Load the project actions on " .. server .. " to use it without a session")
-  local status = assert(call("server.status", {}))
-  return cli({
-    common.tool("rex"),
-    "--autostart=false",
-    "-S",
-    server,
-    "do",
-    "-s",
-    list[1].session_id,
-    common.directory .. "/picker-host.lua",
-    "--json",
-    "--args",
-    assert(rex.json.encode({ host_id = assert(status.host_id), path = path })),
-  })
+  return assert(reply.result, "Missing result from " .. args.action)
 end
 
 local function picker_hosts(ctx)
