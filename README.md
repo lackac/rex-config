@@ -68,8 +68,9 @@ and **Activity**. Rex groups sessions by server within Sessions.
   session and show directory basenames. Load the new config to list projects
   on a server with no sessions or to hide directories already open there.
   If zoxide is unavailable, you can still pick sessions.
-- The project picker works without Hammerspoon. For **Cmd+E** across servers,
-  run Hammerspoon with its `hs` CLI and IPC enabled. Give it Accessibility access
+- The project picker works without Hammerspoon. For **Cmd+E** across servers
+  and **Tab** / **Shift+Tab** in the built-in **Cmd+Shift+K** switcher, run
+  Hammerspoon with its `hs` CLI and IPC enabled. Give it Accessibility access
   and allow it to control Rex under **Privacy & Security → Automation**.
   Hammerspoon remembers Rex session IDs in memory as windows gain focus or
   change titles. Reload the Rex config after restarting Hammerspoon to resume
@@ -205,7 +206,7 @@ forward.
 | [`keys.lua`](keys.lua) | Cmd and Prefix bindings, resize mode, and lazygit and manual splits |
 | [`projects.lua`](projects.lua) | Project picker, naming, saved session reuse, and OpenCode launch targets |
 | [`sessions.lua`](sessions.lua) | Select sessions on the right server and start optional Mac helpers |
-| [`sessions-mac.lua`](sessions-mac.lua) | Cross-server history |
+| [`sessions-mac.lua`](sessions-mac.lua) | Cross-server history and Tab keys in the built-in session switcher |
 | [`picker-host.lua`](picker-host.lua) | Access projects on older servers through an existing session |
 | [`navigation.lua`](navigation.lua) | Smart navigation bindings and Rex-side smart-splits setup |
 | [`editor.lua`](editor.lua) | Neovim side splits and transcript file routing |

@@ -33,10 +33,57 @@ local function observe()
   end
 end
 
+-- Only Rex's built-in session switcher has these three radio buttons.
+-- Leave Tab alone in the project picker and every other prompt.
+local function nativeTab(event)
+  if event:getKeyCode() ~= hs.keycodes.map.tab then
+    return false
+  end
+  local flags = event:getFlags()
+  local front = hs.application.frontmostApplication()
+  if
+    flags.ctrl
+    or flags.cmd
+    or flags.alt
+    or flags.fn
+    or not front
+    or front:bundleID() ~= "com.superlogical.rex"
+  then
+    return false
+  end
+  local labels = { "Sessions", "Blocks", "Activity" }
+  for _, window in ipairs(hs.axuielement.applicationElement(front).AXWindows or {}) do
+    if window.AXSubrole == "AXSystemDialog" then
+      local count, selected = 0, nil
+      for _, child in ipairs(window.AXChildren or {}) do
+        if child.AXRole == "AXRadioButton" then
+          count = count + 1
+          if child.AXDescription ~= labels[count] then
+            return false
+          end
+          if child.AXValue == true then
+            selected = count
+          end
+        end
+      end
+      if count == #labels and selected then
+        local key = tostring((selected - 1 + (flags.shift and -1 or 1)) % count + 1)
+        local keyEvent = hs.eventtap.event.newKeyEvent
+        return true, { keyEvent({ "ctrl" }, key, true), keyEvent({ "ctrl" }, key, false) }
+      end
+    end
+  end
+  return false
+end
+
 if not state.watcher or action == "watch" then
   if state.watcher then
     state.watcher:unsubscribeAll()
   end
+  if state.tab then
+    state.tab:stop()
+  end
+  state.tab = hs.eventtap.new({ hs.eventtap.event.types.keyDown }, nativeTab):start()
   local filter = hs.window.filter
   state.watcher = filter.new("Rex"):subscribe({
     filter.windowFocused,
