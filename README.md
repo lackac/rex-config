@@ -15,9 +15,10 @@ integrations.
    so Rex can find them without the shell's `PATH`. If you manage the setup
    manually, link `~/.config/rex` to the checkout yourself. Use `tools.lua`
    to override paths: return a table mapping tool names to executables.
-   For `rex` itself, `REX_BIN_DIR` takes precedence. For tools without an
-   entry, the config checks standard Nix, Homebrew, and system locations,
-   then uses the bare command name.
+   For `rex` itself, the config checks `REX_BIN_DIR`, then the Mac app's
+   current server release, then `tools.lua`. For tools without an entry,
+   it checks standard Nix, Homebrew, and system locations, then uses the
+   bare command name.
 3. Open Rex and use **Cmd+K** to choose a session or project. If Rex was
    running when you linked the checkout, run `rex config reload` first.
 

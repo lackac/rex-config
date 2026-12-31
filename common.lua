@@ -8,8 +8,20 @@ function M.setup() end
 
 local tools
 function M.tool(name)
-  if name == "rex" and os.getenv("REX_BIN_DIR") then
-    return os.getenv("REX_BIN_DIR") .. "/rex"
+  if name == "rex" then
+    if os.getenv("REX_BIN_DIR") then
+      return os.getenv("REX_BIN_DIR") .. "/rex"
+    end
+    -- The app updates its server independently of its bundled CLI. The
+    -- server itself doesn't inherit REX_BIN_DIR from a terminal.
+    local current = assert(os.getenv("HOME"))
+      .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current"
+      .. "/Rex Server.app/Contents/MacOS/rex"
+    local file = io.open(current, "r")
+    if file then
+      file:close()
+      return current
+    end
   end
   if not tools then
     local home = assert(os.getenv("HOME"), "HOME is not set")
