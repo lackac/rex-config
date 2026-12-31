@@ -15,5 +15,5 @@ require("keys").setup()
 -- Managed by `leaf rex install`; `leaf rex uninstall` removes it.
 -- plugin: e5746a03d5f5df7c
 dofile(root .. "/plugins/leaf/init.lua").setup({ bin = { common.tool("leaf") } })
--- open: document classic extensions:0f5b3bcd2c214dbf
+-- open: idle classic extensions:0f5b3bcd2c214dbf
 -- <<< leaf <<<
